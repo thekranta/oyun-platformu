@@ -89,6 +89,27 @@ describe('ödeme ekranı ebeveyn kapısının ardında', () => {
     });
 });
 
+describe('öğretmen satın alma yolu', () => {
+    it('mobil öğretmen panelinde öğrenci seçmeden görünen paket düğmesi vardır (Meşe ve demo hariç)', () => {
+        const k = oku('components/TeacherDashboard.tsx');
+        expect(k).toMatch(/Platform\.OS !== 'web' && teacherId !== 'demo-teacher' && effectiveTier !== 'mese' && \(\s*<TouchableOpacity style=\{styles\.plansBanner\} onPress=\{openPricing\}/);
+        // Düğme seçili öğrenciye bağlı bölümün dışındadır.
+        expect(k.indexOf('styles.plansBanner')).toBeLessThan(k.indexOf('{selectedStudent && ('));
+        for (const dil of [tr, en]) {
+            const t = (dil as unknown as { teacher: Record<string, string> }).teacher;
+            for (const anahtar of ['plansBannerTitle', 'plansBannerSubtitle', 'mySubscriptionTitle', 'mySubscriptionSubtitle']) {
+                expect(t[anahtar]).toBeTruthy();
+                expect(t[anahtar]).not.toMatch(/childhoodtech|\.com|premium/i);
+            }
+        }
+    });
+
+    it('satın alma sonrası öğretmen paketi yeniden okunur', () => {
+        const k = yorumsuz(oku('app/teacher-dashboard.tsx'));
+        expect(k).toMatch(/return onPackageChanged\(async \(\) => \{[\s\S]*?\.from\('teachers'\)[\s\S]*?setProfile/);
+    });
+});
+
 describe('yapay zekâ / ses izni', () => {
     it('Bunu Söyle! ses izni olmadan oyunu açmaz ve mikrofon iznini onaydan sonra ister', () => {
         const k = yorumsuz(oku('components/BunuSoyle.tsx'));

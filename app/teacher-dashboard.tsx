@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
     ActivityIndicator,
@@ -21,6 +21,7 @@ import TeacherDashboard from '../components/TeacherDashboard';
 import { supabase } from '../lib/supabase';
 import { AUTH_MESSAGES, EMAIL_CONFIRM_REDIRECT, ensureTeacherFromMetadata, isEmailNotConfirmed, isEmailRateLimited, isExistingAccountResponse, needsEmailConfirmation, PASSWORD_RESET_REDIRECT } from '../lib/authFlow';
 import { LEGAL_URLS, openExternalLink } from '../lib/externalLink';
+import { onPackageChanged } from '../lib/packageSync';
 import { rememberResetReturn } from '../lib/resetReturn';
 import { OgretmenTier } from '../lib/subscriptionTiers';
 
@@ -42,6 +43,24 @@ export default function TeacherDashboardPage() {
     const [loading, setLoading] = useState(false);
     const [profile, setProfile] = useState<TeacherProfile | null>(null);
     // NOT: Kurum paneli ogretmen panelinin icinde DEGIL; yalniz ayri /kurum girisinden acilir (app/kurum.tsx).
+
+    // Satın alma sonrası paket yeniden okunur (ödeme ekranı `emitPackageChanged` ile haber verir); yoksa öğretmen
+    // çıkıp yeniden girene dek "Ücretsiz" görürdü. Demo profilde sunucu oturumu yoktur.
+    const profileId = profile?.id;
+    useEffect(() => {
+        if (!profileId || profileId === 'demo-teacher') return;
+        return onPackageChanged(async () => {
+            const { data } = await supabase
+                .from('teachers')
+                .select('subscription_tier, package_expires_at')
+                .eq('user_id', profileId)
+                .single();
+            if (!data) return;
+            setProfile((prev) => (prev && prev.id === profileId
+                ? { ...prev, subscription_tier: data.subscription_tier, package_expires_at: data.package_expires_at }
+                : prev));
+        });
+    }, [profileId]);
 
     // Registration states
     const [showRegister, setShowRegister] = useState(false);

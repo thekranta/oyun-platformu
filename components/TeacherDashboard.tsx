@@ -817,6 +817,20 @@ export default function TeacherDashboard({
                     </TouchableOpacity>
                 )}
 
+                {/* Paketler (yalnız mobil): satın alma ekranına her zaman görünen yol. Önceden tek yol, onaylı bir öğrenci
+                    seçilince çıkan kilit kutusuydu; öğrencisi olmayan öğretmen Çınar'ı satın alamıyordu. Meşe mağazada
+                    satılmadığından Meşe'de gösterilmez; demo profilde oturum olmadığından gösterilmez. */}
+                {Platform.OS !== 'web' && teacherId !== 'demo-teacher' && effectiveTier !== 'mese' && (
+                    <TouchableOpacity style={styles.plansBanner} onPress={openPricing} activeOpacity={0.85} accessibilityRole="button" accessibilityLabel={t(effectiveTier === 'cinar' ? 'teacher.mySubscriptionTitle' : 'teacher.plansBannerTitle')}>
+                        <Text style={styles.plansBannerEmoji}>🌳</Text>
+                        <View style={{ flex: 1 }}>
+                            <Text style={styles.plansBannerTitle}>{t(effectiveTier === 'cinar' ? 'teacher.mySubscriptionTitle' : 'teacher.plansBannerTitle')}</Text>
+                            <Text style={styles.plansBannerSubtitle}>{t(effectiveTier === 'cinar' ? 'teacher.mySubscriptionSubtitle' : 'teacher.plansBannerSubtitle')}</Text>
+                        </View>
+                        <Ionicons name="chevron-forward" size={22} color="#2F6B3A" />
+                    </TouchableOpacity>
+                )}
+
                 {/* Oyun Rehberi: oyunlar + Maarif kodu/metni; "evde şu oyunu oynayın" demek için */}
                 <TouchableOpacity style={styles.guideBanner} onPress={openGuide} activeOpacity={0.85} accessibilityRole="button" accessibilityLabel={t('teacher.guide.openTitle')}>
                     <Text style={styles.guideBannerEmoji}>📚</Text>
@@ -1421,6 +1435,13 @@ const styles = StyleSheet.create({
     guideBannerEmoji: { fontSize: 32 },
     guideBannerTitle: { fontSize: 17, fontWeight: '800', color: '#1E4E8C' },
     guideBannerSubtitle: { fontSize: 12.5, color: '#5A7FB0', marginTop: 2, lineHeight: 17 },
+    plansBanner: {
+        flexDirection: 'row', alignItems: 'center', backgroundColor: '#EEF8EC', padding: 16, borderRadius: 20,
+        marginBottom: 14, gap: 14, borderWidth: 2, borderColor: '#CBE7C6',
+    },
+    plansBannerEmoji: { fontSize: 32 },
+    plansBannerTitle: { fontSize: 17, fontWeight: '800', color: '#245B2E' },
+    plansBannerSubtitle: { fontSize: 12.5, color: '#4F7F57', marginTop: 2, lineHeight: 17 },
 
     // Sınıf Bahçesi giriş bandı
     gardenBanner: {
