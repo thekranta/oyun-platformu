@@ -27,6 +27,7 @@ import { requestAiAnalysis } from '../services/aiAnalysisClient';
 import { ReportEngine } from '../services/ReportEngine';
 import { buildWeeklyReport, buildWeeklyReportHTML, ReportAudience } from '../services/weeklyReport';
 import { parentView } from '../lib/aiAudience';
+import AiMetin from './AiMetin';
 import { aiBoardNote, isBoardSource, ortamField } from '../lib/boardSource';
 import { getGameDisplay } from '../lib/gameDisplay';
 import { supabase } from '../lib/supabase';
@@ -1481,9 +1482,10 @@ export default function VeliDashboard({ childName, childAge, email, subscription
 
                                         {cumulativeReport ? (
                                             <View>
-                                                <Text style={{ color: COLORS.text, fontSize: 14, lineHeight: 22 }}>
-                                                    {parentView(cumulativeReport) ?? ''}
-                                                </Text>
+                                                <AiMetin
+                                                    text={parentView(cumulativeReport) ?? ''}
+                                                    style={{ color: COLORS.text, fontSize: 14, lineHeight: 22 }}
+                                                />
                                                 <Text style={{ color: COLORS.textLight, fontSize: 11, marginTop: 10, fontStyle: 'italic' }}>
                                                     {t('veli.aiAutoUpdateNote')}
                                                 </Text>
@@ -1665,9 +1667,10 @@ export default function VeliDashboard({ childName, childAge, email, subscription
                                 >
                                     {selectedGameAIComment ? (
                                         <>
-                                            <Text style={styles.aiText}>
-                                                {aiReportExpanded ? selectedGameAIComment : selectedGameAIComment.substring(0, 300) + (selectedGameAIComment.length > 300 ? '...' : '')}
-                                            </Text>
+                                            <AiMetin
+                                                text={aiReportExpanded ? selectedGameAIComment : selectedGameAIComment.substring(0, 300) + (selectedGameAIComment.length > 300 ? '...' : '')}
+                                                style={styles.aiText}
+                                            />
                                             {flags.canSeePastGameAiComment && selectedGameAIComment.length > 300 && (
                                                 <View style={styles.aiExpandButton}>
                                                     <Ionicons

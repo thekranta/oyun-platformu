@@ -20,6 +20,7 @@ import { ensureAiConsent } from '../lib/aiConsentFlow';
 import { isBoardSource } from '../lib/boardSource';
 import { requestAiAnalysis } from '../services/aiAnalysisClient';
 import { teacherView } from '../lib/aiAudience';
+import AiMetin from './AiMetin';
 import InAppNotice from './InAppNotice';
 import TeacherDrawings from './TeacherDrawings';
 import { asset } from '../lib/assetMap';
@@ -1021,7 +1022,7 @@ export default function TeacherDashboard({
                                     <Text style={styles.summaryNote}>{t('teacher.summaryNeedMore', { count: SUMMARY_MIN_GAMES })}</Text>
                                 ) : summary && summary.studentId === selectedStudent.id ? (
                                     <>
-                                        <Text style={styles.summaryText}>{summary.text}</Text>
+                                        <AiMetin text={summary.text} style={styles.summaryText} />
                                         <Text style={styles.summaryNote}>{t('teacher.summaryDisclaimer')}</Text>
                                     </>
                                 ) : null}
@@ -1108,7 +1109,7 @@ export default function TeacherDashboard({
                                     {teacherView(score.yapay_zeka_yorumu) && (
                                         <View style={styles.aiResult}>
                                             <Text style={styles.aiResultTitle}>{t('teacher.pedagogicalAnalysisTitle')}</Text>
-                                            <Text style={styles.aiResultText}>{teacherView(score.yapay_zeka_yorumu)}</Text>
+                                            <AiMetin text={teacherView(score.yapay_zeka_yorumu) ?? ''} style={styles.aiResultText} />
                                         </View>
                                     )}
                                 </View>
