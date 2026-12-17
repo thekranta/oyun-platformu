@@ -67,7 +67,7 @@ describe('kümülatif yapay zekâ notu hedef kitleye göre ayrılır', () => {
 
     it('veli PDF çıktısı yalnız veli notunu içerir (Maarif kodu / akademik metin yok)', () => {
         const html = buildWeeklyReportHTML(data, true, 'parent');
-        expect(html).toContain('Uzman Değerlendirme Notu');
+        expect(html).toContain('Yapay Zekâ Gelişim Notu');
         expect(html).toContain('Değerli Velimiz');
         expect(html).not.toContain('MAB.2');
         expect(html).not.toContain('Yapay Zekâ Akademik Notu');
@@ -93,7 +93,7 @@ describe('kümülatif yapay zekâ notu hedef kitleye göre ayrılır', () => {
 
     it('AI notu yoksa iki PDF de o bölümü göstermez', () => {
         const none = buildWeeklyReport('Deniz', 54, [], null);
-        expect(buildWeeklyReportHTML(none, true, 'parent')).not.toContain('Uzman Değerlendirme Notu');
+        expect(buildWeeklyReportHTML(none, true, 'parent')).not.toContain('Yapay Zekâ Gelişim Notu');
         expect(buildWeeklyReportHTML(none, true, 'teacher')).not.toContain('Yapay Zekâ Akademik Notu');
     });
 });
@@ -118,7 +118,7 @@ describe('buildWeeklyReportHTML — öğretmen paylaşımı', () => {
     it('veliye dönük içeriği (evde etkinlik, AI notu, teşvik, öne çıkan kutu) dışarıda bırakır', () => {
         expect(html).not.toContain('Evde Ne Yapabilirsiniz');
         expect(html).not.toContain('Eşya Sayma Oyunu');
-        expect(html).not.toContain('Uzman Değerlendirme Notu');
+        expect(html).not.toContain('Yapay Zekâ Gelişim Notu');
         expect(html).not.toContain('Bu haftaki çalışmalar dikkat becerisini');
         expect(html).not.toContain('Harika gidiyorsun');
         expect(html).not.toContain('class="hl"');
@@ -152,7 +152,7 @@ describe('buildWeeklyReportHTML — öğretmen paylaşımı', () => {
         const parent = buildWeeklyReportHTML(rich, true);
         expect(parent).toContain('Haftalık Gelişim Raporu');
         expect(parent).toContain('Evde Ne Yapabilirsiniz');
-        expect(parent).toContain('Uzman Değerlendirme Notu');
+        expect(parent).toContain('Yapay Zekâ Gelişim Notu');
         expect(parent).toContain('Harika gidiyorsun');
         expect(parent).not.toContain('Paylaşım Notu');
     });
@@ -176,7 +176,7 @@ describe('buildWeeklyReportHTML — paket adları', () => {
 
 describe('geçen haftayla karşılaştırma (trend)', () => {
     const daysAgo = (n: number) => new Date(Date.now() - n * 24 * 60 * 60 * 1000).toISOString();
-    const game = (created_at: string, correct_answers: number) => ({ created_at, oyun_turu: 'hafiza', correct_answers, hata_sayisi: 0 });
+    const game = (created_at: string, correct_answers: number) => ({ created_at, oyun_turu: 'hafiza', correct_answers, hata_sayisi: 10 - correct_answers });
 
     it('iki haftalık veri varsa (ve daha eski bir kayıt önceki haftayı da doğruluyorsa) trend hesaplanır', () => {
         const scores = [

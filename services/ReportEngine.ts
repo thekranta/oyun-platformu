@@ -9,6 +9,7 @@
  * const adminReport = ReportEngine.generateAdminReport(games);
  */
 
+import { ortalamaDogruluk } from '../lib/basari';
 import { getMaarif } from '../constants/maarifMap';
 
 // ============== TYPES ==============
@@ -17,7 +18,8 @@ export interface GameData {
     created_at: string;
     oyun_turu: string;
     correct_answers?: number | null;    // Supabase sutunlari nullable donebilir
-    hata_sayisi: number;
+    hamle_sayisi?: number | null;
+    hata_sayisi?: number | null;
     sure: number;                       // Duration in seconds
     response_time?: number | null;      // Average response time in ms
     visual_attention_score?: number | null;
@@ -159,7 +161,7 @@ export class ReportEngine {
 
         // Find strengths (top 2 categories)
         const sortedCategories = [...radarChartData].sort((a, b) => b.value - a.value);
-        const strengths = sortedCategories.slice(0, 2).map(c =>
+        const strengths = sortedCategories.filter(c => c.value >= 70).slice(0, 2).map(c =>
             `${c.label} alanında güçlü performans gösteriyor!`
         );
 
@@ -168,11 +170,12 @@ export class ReportEngine {
 
         // Encouraging message
         const avgScore = radarChartData.reduce((sum, d) => sum + d.value, 0) / radarChartData.length;
-        const encouragingMessage = this.getEncouragingMessage(childName, avgScore);
+        const encouragingMessage = radarChartData.length
+            ? this.getEncouragingMessage(childName, avgScore)
+            : `${childName}, birlikte oynamaya devam! 🌈`;
 
         // Summary
-        const summary = `${childName}, son ${games.length} oyunda harika bir performans sergiledi! ` +
-            `En güçlü alanı: ${sortedCategories[0]?.label || 'Keşfediliyor'}.`;
+        const summary = `${childName} son dönemde ${games.length} oyun oynadı.`;
 
         return {
             summary,
@@ -187,38 +190,23 @@ export class ReportEngine {
      * Calculate radar chart data from game history
      */
     private static calculateRadarData(games: GameData[]): RadarChartPoint[] {
-        // Supabase, ölçülmeyen sütunları undefined değil null döndürür (gameResults.ts `?? null` yazar).
-        // `!== undefined` null'ı "ölçülmüş 0" sayıp Görsel Dikkat'i 0, Tepki Hızı'nı 100 gösteriyordu;
-        // ölçülmüş = `!= null` (0 geçerli bir ölçümdür).
-        // Visual Attention - from visual_attention_score or error rate
-        const visualGames = games.filter(g => g.visual_attention_score != null);
-        const visualScore = visualGames.length > 0
-            ? visualGames.reduce((sum, g) => sum + (g.visual_attention_score || 0), 0) / visualGames.length
-            : this.calculateFromErrorRate(games, true);
-
-        // Response Speed - from response_time (lower is better)
-        const responseGames = games.filter(g => g.response_time != null);
-        const avgResponseTime = responseGames.length > 0
-            ? responseGames.reduce((sum, g) => sum + (g.response_time || 0), 0) / responseGames.length
-            : 3000; // default 3 seconds
-        const responseScore = Math.max(0, 100 - (avgResponseTime / 50)); // 5000ms = 0, 0ms = 100
-
-        // Error Tolerance - inverse of error rate
-        const errorTolerance = this.calculateFromErrorRate(games, true);
-
-        // Persistence - based on game completion and time
-        const persistence = this.calculatePersistence(games);
-
-        // Problem Solving - based on level progression
-        const problemSolving = this.calculateProblemSolving(games);
-
-        return [
-            { category: 'visualAttention', value: Math.round(visualScore), label: 'Görsel Dikkat' },
-            { category: 'responseSpeed', value: Math.round(responseScore), label: 'Tepki Hızı' },
-            { category: 'errorTolerance', value: Math.round(errorTolerance), label: 'Hata Toleransı' },
-            { category: 'persistence', value: Math.round(persistence), label: 'Sürdürülebilirlik' },
-            { category: 'problemSolving', value: Math.round(problemSolving), label: 'Problem Çözme' },
+        // Yalnız ÖLÇÜLEN boyutlar döner: veri yoksa varsayılan sayı üretilmez (`!= null`; 0 geçerli ölçümdür).
+        const ortalama = (degerler: (number | null | undefined)[]) => {
+            const d = degerler.filter((v): v is number => v != null);
+            return d.length ? d.reduce((a, b) => a + b, 0) / d.length : null;
+        };
+        const gorsel = ortalama(games.map(g => g.visual_attention_score));
+        const tepki = ortalama(games.map(g => g.response_time));
+        const seviye = ortalama(games.map(g => g.seviye));
+        const boyutlar: [string, string, number | null][] = [
+            ['visualAttention', 'Görsel Dikkat', gorsel],
+            ['responseSpeed', 'Tepki Hızı', tepki === null ? null : Math.max(0, 100 - tepki / 50)], // 5000ms = 0
+            ['errorTolerance', 'Doğruluk', ortalamaDogruluk(games)],
+            ['problemSolving', 'Problem Çözme', seviye === null ? null : Math.min(100, seviye * 20)],
         ];
+        return boyutlar
+            .filter((b): b is [string, string, number] => b[2] !== null)
+            .map(([category, label, value]) => ({ category, label, value: Math.round(value) }));
     }
 
     private static calculateFromErrorRate(games: GameData[], inverse: boolean): number {
@@ -230,26 +218,9 @@ export class ReportEngine {
         return inverse ? Math.max(0, 100 - errorRate * 100) : errorRate * 100;
     }
 
-    private static calculatePersistence(games: GameData[]): number {
-        // Based on average game duration and completion
-        const avgDuration = games.reduce((sum, g) => sum + (g.sure || 0), 0) / games.length;
-        // Assume 30-60 seconds is ideal, too short = gave up, too long = struggled
-        if (avgDuration < 15) return 40; // Too quick, may have given up
-        if (avgDuration > 180) return 60; // Struggled but persisted
-        return Math.min(100, 70 + (avgDuration / 3)); // Ideal range
-    }
-
-    private static calculateProblemSolving(games: GameData[]): number {
-        // Based on level progression
-        const levelGames = games.filter(g => g.seviye != null);
-        if (levelGames.length === 0) return 50;
-
-        const avgLevel = levelGames.reduce((sum, g) => sum + (g.seviye || 1), 0) / levelGames.length;
-        return Math.min(100, avgLevel * 20); // Level 5 = 100
-    }
-
     private static generateHomeActivities(sortedCategories: RadarChartPoint[]): HomeActivity[] {
-        const weakestCategory = sortedCategories[sortedCategories.length - 1];
+        // Tek ölçüm varsa "en zayıf alan" diye bir şey yoktur.
+        const weakestCategory = sortedCategories.length > 1 ? sortedCategories[sortedCategories.length - 1] : undefined;
         const activities: HomeActivity[] = [];
 
         // Activity suggestions based on weak areas

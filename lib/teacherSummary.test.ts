@@ -1,4 +1,4 @@
-import { buildTeacherSummaryPrompt, developmentalPeriod, gameStats, selectSummaryGames, SUMMARY_GAME_LIMIT, SummaryGame } from './teacherSummary';
+import { buildTeacherSummaryPrompt, developmentalPeriod, gameStats, ozetTam, selectSummaryGames, SUMMARY_GAME_LIMIT, SummaryGame } from './teacherSummary';
 
 const day = 86400000;
 const mk = (n: number): SummaryGame[] => Array.from({ length: n }, (_, k) => ({
@@ -34,8 +34,23 @@ describe('öğretmen gelişim özeti istemi', () => {
         expect(p).toContain('Okul Öncesi Geç Dönem');
         expect(p).toMatch(/Veli bölümü.*YAZMA/);
         expect(p).toMatch(/Başka kod UYDURMA/);
-        const codes = Array.from(new Set((p.match(/"maarif_cikti": "([A-Z]+\.\d)"/g) || []).map((x) => x.replace(/.*: "|"/g, ''))));
+        const codes = Array.from(new Set((p.match(/"maarif_kodu": "([A-Z]+\.\d)"/g) || []).map((x) => x.replace(/.*: "|"/g, ''))));
         expect(codes.length).toBeGreaterThan(0);
+    });
+
+    it('doğruluk yüzdesi gider, ham "doğru cevap" (tur sayısı) gitmez; kıyas yasaklanır', () => {
+        const p = buildTeacherSummaryPrompt(52, mk(6));
+        expect(p).toContain('"dogruluk_yuzdesi"');
+        expect(p).not.toContain('dogru_cevap');
+        expect(p).toMatch(/KIYASLAMA/);
+    });
+
+    it('özet tamlık kontrolü: dört başlık ve dolu son bölüm şart', () => {
+        const tam = 'Genel görünüm: iyi.\nGüçlü yönler: dikkat.\nDesteklenecek alanlar: sayma.\nSınıfta öneriler: iki kısa sayma etkinliği yapın.';
+        expect(ozetTam(tam)).toBe(true);
+        expect(ozetTam(tam.replace('Sınıfta öneriler: iki kısa sayma etkinliği yapın.', 'Sınıfta öneriler:'))).toBe(false);
+        expect(ozetTam('Genel görünüm: iyi.')).toBe(false);
+        expect(ozetTam(null)).toBe(false);
     });
 
     it('yaş bilinmiyorsa istem bozulmaz', () => {

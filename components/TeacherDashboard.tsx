@@ -26,7 +26,7 @@ import { asset } from '../lib/assetMap';
 import { getEffectiveOgretmenTier, getOgretmenFlags, OgretmenTier } from '../lib/subscriptionTiers';
 import InAppConfirm, { InAppConfirmState } from './InAppConfirm';
 import { DEMO_CLASSES, demoPreview, demoRoster, demoScores, demoSummary, demoTotalGames } from '../lib/teacherDemo';
-import { buildTeacherSummaryPrompt, SUMMARY_GAME_LIMIT, SUMMARY_MIN_GAMES } from '../lib/teacherSummary';
+import { buildTeacherSummaryPrompt, ozetTam, SUMMARY_GAME_LIMIT, SUMMARY_MIN_GAMES } from '../lib/teacherSummary';
 import SinifBahcesiScreen from './rewardBoard/SinifBahcesiScreen';
 import { getMaarif } from '../constants/maarifMap';
 import { getMaarifInfo } from '../lib/maarifInfo';
@@ -721,7 +721,9 @@ export default function TeacherDashboard({
                 if (!(await ensureAiConsent('report'))) return;
                 // Öğrencinin adı AI'ye gitmez (yalnız yaş + oyun verisi): bkz. lib/teacherSummary.ts
                 const prompt = buildTeacherSummaryPrompt(selectedStudent.child_age_months, studentScores);
-                text = await requestAiAnalysis(prompt, { temperature: 0.6, maxOutputTokens: 900 }, 'ogretmen_gelisim_ozeti');
+                text = await requestAiAnalysis(prompt, { temperature: 0.6, maxOutputTokens: 4096 }, 'ogretmen_gelisim_ozeti');
+                // Yarım kalmış özet gösterilmez: hata kartı çıkar, öğretmen yeniden dener.
+                if (!ozetTam(text)) throw new Error('ozet_eksik');
             }
             summaryCache.current[studentId] = text;
             setSummary({ studentId, text });

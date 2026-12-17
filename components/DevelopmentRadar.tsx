@@ -44,6 +44,8 @@ export default function DevelopmentRadar({ data, textColor = '#2D3436' }: Props)
 
     return (
         <View style={styles.wrap}>
+            {/* Üçten az ölçümle radar çizilemez: yalnız değerler listelenir. */}
+            {points.length >= 3 && (
             <Svg height={SIZE + 40} width={SIZE + 60}>
                 {Array.from({ length: LEVELS }, (_, i) => (
                     <Circle key={'c' + i} cx={cx} cy={cy} r={RADIUS * ((i + 1) / LEVELS)} fill="none" stroke="#E0E0E0" strokeWidth="1" />
@@ -65,6 +67,7 @@ export default function DevelopmentRadar({ data, textColor = '#2D3436' }: Props)
                     <Circle key={'d' + i} cx={p.x} cy={p.y} r="6.5" fill={p.color} stroke="#FFF" strokeWidth="2" />
                 ))}
             </Svg>
+            )}
 
             <View style={styles.legend}>
                 {points.map((p, i) => (

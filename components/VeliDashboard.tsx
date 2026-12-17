@@ -16,6 +16,9 @@ import {
     View,
 } from 'react-native';
 import Svg, { Circle, Line, Polyline } from 'react-native-svg';
+import { dogrulukYuzdesi, ortalamaDogruluk } from '../lib/basari';
+import { epostaYedegiGuvenli, gosterilecekYorum, istemOyunBilgisi, raporTam } from '../lib/aiRaporKurallari';
+import { ilerlemeBul } from '../lib/ilerleme';
 import DevelopmentRadar from './DevelopmentRadar';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
@@ -58,14 +61,15 @@ const analyzeWithAI = async (_childName: string, childAge: number, games: GameSc
     if (games.length === 0) return null;
 
     const last12Games = games.slice(0, 12);
-    const gamesData = last12Games.map((g, idx) => ({
-        oyun: idx + 1,
-        oyun_turu: g.oyun_turu,
+    // Skorlar en yeniden eskiye gelir; eğilim doğru okunsun diye isteme eskiden yeniye verilir.
+    const gamesData = [...last12Games].reverse().map((g, idx) => ({
+        sira: idx + 1,
+        ...istemOyunBilgisi(g.oyun_turu),
         tarih: new Date(g.created_at).toLocaleDateString('tr-TR'),
-        dogru_cevap: g.correct_answers ?? (10 - (g.hata_sayisi || 0)),
+        dogruluk_yuzdesi: dogrulukYuzdesi(g),
         hata_sayisi: g.hata_sayisi,
         sure_saniye: g.sure || Math.round((g.response_time || 0) / 1000),
-        bilisselHiz: g.cognitive_speed_score || 0,
+        bilisselHiz: g.cognitive_speed_score ?? null,
         ...ortamField(g.kaynak),   // yalnız sınıf tahtasında oynananlarda var (bkz. lib/boardSource.ts)
     }));
 
@@ -80,32 +84,23 @@ const analyzeWithAI = async (_childName: string, childAge: number, games: GameSc
 ${childAge} aylık (${gelisimselDonem}) bir çocuğun son ${last12Games.length} oyunluk performans verilerini analiz et.
 GİZLİLİK: Çocuğun adı sana verilmedi. Raporda hiçbir isim yazma ya da uydurma; çocuktan "çocuk", veliye seslenen bölümde "çocuğunuz" diye söz et.
 
-VERİLER (JSON):
+VERİLER (JSON, eskiden yeniye sıralı):
 ${JSON.stringify(gamesData, null, 2)}
 
 ${aiBoardNote(last12Games)}GÖREV: Aşağıdaki iki bölümlü yapıda rapor oluştur.
 
 ## BÖLÜM 1: MAARİF MODELİ PEDAGOJİK ANALİZ
 
-ÖNEMLİ - SADECE AŞAĞIDAKİ MAARİF PROGRAM KODLARINI KULLAN:
-- FAB: Fen Alanı Becerileri (FAB.1, FAB.2, FAB.3 vb.)
-- MAB: Matematik Alanı Becerileri (MAB.1, MAB.2, MAB.3 vb.)
-- HSAB: Hareket ve Sağlık Alanı Becerileri
-- SAB: Sosyal Alan Becerileri
-- TADB: Türkçe Dinleme/İzleme Becerileri
-- TAKB: Türkçe Konuşma Becerileri
-- TAEOB: Türkçe Erken Okuryazarlık Becerileri
-- TAOB: Türkçe Okuma Becerileri
-- MDB/MSB/MÇB/MHB/MYB: Müzik Alanı Becerileri
-- SNAB: Sanat Alanı Becerileri
-
-BU KODLAR DIŞINDA KOD KULLANMA! Olmayan kod uydurma!
+MAARİF KURALI: Yalnız verilerdeki "maarif_kodu" ve "ogrenme_ciktisi" değerlerini kullan; kodu ve metni değiştirme.
+"maarif_kodu" olmayan oyun için kod YAZMA; kendi bilginden kod ya da kazanım ekleme, tahmin etme.
 
 Bu bölümde şunları yap:
-1. İLK oyundan SON oyuna kadar TREND ANALİZİ yap
-2. Her oyun türünü ilgili Maarif öğrenme çıktısıyla eşleştir
+1. En eski oyundan en yeni oyuna TREND ANALİZİ yap (yalnız aynı oyunun tekrarlarını birbiriyle karşılaştır; tekrar yoksa eğilim iddia etme)
+2. Her oyunu verideki Maarif öğrenme çıktısıyla ilişkilendir
 3. Gelişim alanlarını akademik terminolojiyle değerlendir
-4. Performans yüzdelikleri ve karşılaştırmalar sun
+4. KARŞILAŞTIRMA KURALI: Çocuğu başka çocuklarla, yaş grubuyla, norm ya da ortalamayla KIYASLAMA; yüzdelik dilim ("ilk %20" gibi) verme. Elinde böyle bir veri yok. Yalnız verideki sayıları kullan; "dogruluk_yuzdesi" boşsa (null) o oyun için başarı yorumu yapma.
+
+Bu iki kural (Maarif ve karşılaştırma) veli bölümü dahil raporun tamamı için geçerlidir.
 
 ---
 
@@ -131,7 +126,9 @@ ChildhoodTech Ekibi
 ÖNEMLİ: Raporu Türkçe yaz. Giriş cümlesi kullanma, doğrudan içerikle başla.`;
 
     try {
-        return await requestAiAnalysis(prompt, { temperature: 0.7, maxOutputTokens: 2048 }, 'veli_kumulatif_rapor');
+        const rapor = await requestAiAnalysis(prompt, { temperature: 0.7, maxOutputTokens: 8192 }, 'veli_kumulatif_rapor');
+        // Bölümü ya da imzası eksik rapor kaydedilmez, gösterilmez.
+        return raporTam(rapor) ? rapor : null;
     } catch (error) {
         console.error('AI analiz hatası:', error);
         return null;
@@ -185,7 +182,16 @@ interface GameScore {
     onay_durumu?: 'beklemede' | 'onaylandi' | 'reddedildi';  // Multi-expert approval status
     /** 'tahta' = sınıf tahtasında, öğretmen eşliğinde oynandı ve çocuğun dosyasına öğretmen kaydetti (lib/boardSource.ts). */
     kaynak?: string | null;
+    hamle_sayisi?: number | null;
+    zorluk_seviyesi?: number | null;
 }
+
+// Veli panelinin skor listesinde kullandığı sütunlar (GameScore ile birebir; kumulatif_ai_yorumu bilinçli YOK:
+// fetchData en son satır için ayrı çeker). Yeni alan kullanılacaksa buraya da eklenmeli.
+const SCORE_LIST_COLUMNS = [
+    'id', 'created_at', 'oyun_turu', 'correct_answers', 'cognitive_speed_score', 'distance_effect',
+    'response_time', 'yapay_zeka_yorumu', 'hata_sayisi', 'hamle_sayisi', 'zorluk_seviyesi', 'sure', 'visual_attention_score', 'onay_durumu', 'kaynak',
+].join(',');
 
 // Pastel color palette - soft and child-friendly
 const COLORS = {
@@ -336,6 +342,7 @@ export default function VeliDashboard({ childName, childAge, email, subscription
     const [showTimeline, setShowTimeline] = useState(true);
 
     // Cumulative AI Analysis state
+    const [acikBulgu, setAcikBulgu] = useState<'ilerleme' | 'pratik' | null>(null);
     const [cumulativeReport, setCumulativeReport] = useState<string | null>(null);
     const [isAnalyzing, setIsAnalyzing] = useState(false);
 
@@ -438,8 +445,10 @@ export default function VeliDashboard({ childName, childAge, email, subscription
             let scoresData: GameScore[] = [];
             const authHeaders = await getAuthHeaders();
 
+            // Yalnız bu panelin kullandığı sütunlar (SCORE_LIST_COLUMNS): çizim/tur geçmişi/kümülatif rapor satır başına
+            // KB'larca veri taşır; select olmadan 50 satırın hepsi her açılışta iniyordu.
             const scoresResponse = await fetch(
-                `${SUPABASE_URL}/rest/v1/oyun_skorlari?ogrenci_adi=eq.${encodeURIComponent(childName)}&order=created_at.desc&limit=50`,
+                `${SUPABASE_URL}/rest/v1/oyun_skorlari?select=${SCORE_LIST_COLUMNS}&ogrenci_adi=eq.${encodeURIComponent(childName)}&order=created_at.desc&limit=50`,
                 { headers: authHeaders }
             );
             scoresData = await scoresResponse.json();
@@ -447,10 +456,22 @@ export default function VeliDashboard({ childName, childAge, email, subscription
             // If no scores found by childName, try by email
             if (!scoresData || scoresData.length === 0) {
                 const emailScoresResponse = await fetch(
-                    `${SUPABASE_URL}/rest/v1/oyun_skorlari?email=eq.${encodeURIComponent(email)}&order=created_at.desc&limit=50`,
+                    `${SUPABASE_URL}/rest/v1/oyun_skorlari?select=${SCORE_LIST_COLUMNS}&email=eq.${encodeURIComponent(email)}&order=created_at.desc&limit=50`,
                     { headers: authHeaders }
                 );
-                scoresData = await emailScoresResponse.json();
+                const emailRows = await emailScoresResponse.json();
+                // Birden çok çocuklu hesapta e-postadaki kayıtlar kardeşe ait olabilir.
+                let profilSayisi: number | null = null;
+                try {
+                    const res = await fetch(`${SUPABASE_URL}/rest/v1/child_profiles?select=id`, { headers: authHeaders });
+                    if (res.ok) {
+                        const list = await res.json();
+                        profilSayisi = Array.isArray(list) ? list.length : null;
+                    } else if (res.status === 404) profilSayisi = 0;
+                } catch {
+                    // okunamadı: yedeğe düşme
+                }
+                scoresData = Array.isArray(emailRows) && epostaYedegiGuvenli(profilSayisi, emailRows) ? emailRows : [];
             }
 
             // Yapay zekâ yorumları tek metinde hem akademik (öğretmen) hem veli notu taşır; veli panelinde YALNIZ veli notu gösterilir.
@@ -460,12 +481,22 @@ export default function VeliDashboard({ childName, childAge, email, subscription
             console.log('✅ Total scores loaded:', Array.isArray(scoresData) ? scoresData.length : 0);
 
             // Cache check: If the latest score has a cumulative AI report, use it
-            if (Array.isArray(scoresData) && scoresData.length > 0) {
-                const latestScore = scoresData[0];
-                // Check for existing cumulative report in dedicated column
-                if (latestScore.kumulatif_ai_yorumu) {
-                    console.log('📋 Using cached cumulative report from Supabase');
-                    setCumulativeReport(latestScore.kumulatif_ai_yorumu);
+            if (Array.isArray(scoresData) && scoresData.length > 0 && scoresData[0]?.id) {
+                // Kümülatif rapor yalnız en son satırdan okunur; listeye eklenmez (satır başına ≈ 8 KB), tek satırlık
+                // ayrı sorguyla (birincil anahtar) çekilir.
+                try {
+                    const cachedResponse = await fetch(
+                        `${SUPABASE_URL}/rest/v1/oyun_skorlari?select=kumulatif_ai_yorumu&id=eq.${scoresData[0].id}`,
+                        { headers: authHeaders }
+                    );
+                    const cached = cachedResponse.ok ? await cachedResponse.json().catch(() => []) : [];
+                    const cachedReport = Array.isArray(cached) ? cached[0]?.kumulatif_ai_yorumu : null;
+                    if (cachedReport && raporTam(cachedReport)) {
+                        console.log('📋 Using cached cumulative report from Supabase');
+                        setCumulativeReport(cachedReport);
+                    }
+                } catch (cacheError) {
+                    console.error('Kümülatif rapor önbelleği okunamadı:', cacheError);
                 }
             }
 
@@ -489,12 +520,8 @@ export default function VeliDashboard({ childName, childAge, email, subscription
     // Get miktar avcisi specific scores
     const miktarAvcisiScores = scores.filter(s => s.oyun_turu === 'miktar-avcisi');
 
-    // Calculate averages from miktar avcisi if available, otherwise from all scores
-    const avgCorrectAnswers = miktarAvcisiScores.length > 0
-        ? Math.round(miktarAvcisiScores.reduce((a, b) => a + (b.correct_answers || 0), 0) / miktarAvcisiScores.length)
-        : scores.length > 0
-            ? Math.round(scores.reduce((a, b) => a + ((10 - (b.hata_sayisi || 0))), 0) / scores.length)
-            : 0;
+    // Doğruluk yalnız ölçülebilen oyunlardan; hiç yoksa null ("—" gösterilir).
+    const ortDogruluk = ortalamaDogruluk(scores);
 
     const avgCognitiveSpeed = miktarAvcisiScores.length > 0
         ? Math.round(miktarAvcisiScores.reduce((a, b) => a + (b.cognitive_speed_score || 0), 0) / miktarAvcisiScores.length)
@@ -504,28 +531,15 @@ export default function VeliDashboard({ childName, childAge, email, subscription
         ? (miktarAvcisiScores.reduce((a, b) => a + (b.distance_effect || 0), 0) / miktarAvcisiScores.length).toFixed(1)
         : '0';
 
-    const avgResponseTime = miktarAvcisiScores.length > 0
-        ? Math.round(miktarAvcisiScores.reduce((a, b) => a + (b.response_time || 0), 0) / miktarAvcisiScores.length)
-        : scores.length > 0
-            ? Math.round(scores.reduce((a, b) => a + ((b.sure || 0) * 1000), 0) / scores.length)
-            : 0;
-
-    // Recalculated cognitive speed with new formula
-    const recalculatedCognitiveSpeed = miktarAvcisiScores.length > 0
-        ? Math.round(
-            miktarAvcisiScores.reduce((a, b) => {
-                const correct = b.correct_answers || (10 - (b.hata_sayisi || 0));
-                return a + calculateCognitiveSpeed(correct, b.response_time || (b.sure || 0) * 1000, 1);
-            }, 0) / miktarAvcisiScores.length
-        )
-        : scores.length > 0
-            ? Math.round(
-                scores.reduce((a, b) => {
-                    const correct = 10 - (b.hata_sayisi || 0);
-                    return a + calculateCognitiveSpeed(correct, (b.sure || 0) * 1000, 1);
-                }, 0) / scores.length
-            )
-            : 0;
+    // Tepki süresi ve bilişsel hız yalnız gerçekten ölçülen kayıtlardan; oyun süresi tepki süresi sayılmaz.
+    const tepkiOlculen = miktarAvcisiScores.filter(s => s.response_time != null && s.response_time > 0);
+    const avgResponseTime = tepkiOlculen.length > 0
+        ? Math.round(tepkiOlculen.reduce((a, b) => a + (b.response_time || 0), 0) / tepkiOlculen.length)
+        : 0;
+    const hizOlculen = tepkiOlculen.filter(s => s.correct_answers != null);
+    const recalculatedCognitiveSpeed = hizOlculen.length > 0
+        ? Math.round(hizOlculen.reduce((a, b) => a + calculateCognitiveSpeed(b.correct_answers || 0, b.response_time || 0, 1), 0) / hizOlculen.length)
+        : 0;
 
     // Get scores that have Visual Attention Score (Sihirli Tuval + Uzay Blokları)
     const visualAttentionGameScores = scores.filter(s => (s.oyun_turu === 'sihirli-tuval' || s.oyun_turu === 'uzay-bloklari') && s.visual_attention_score !== undefined);
@@ -544,9 +558,6 @@ export default function VeliDashboard({ childName, childAge, email, subscription
             yorum: s.yapay_zeka_yorumu
         }));
 
-    // Latest APPROVED AI comment only
-    const latestAIComment = scores.find(s => s.yapay_zeka_yorumu && s.onay_durumu === 'onaylandi')?.yapay_zeka_yorumu || null;
-
     // For unapproved AI comments, show pending message
     const hasPendingReports = scores.some(s => s.yapay_zeka_yorumu && s.onay_durumu !== 'onaylandi');
 
@@ -557,14 +568,12 @@ export default function VeliDashboard({ childName, childAge, email, subscription
         effectiveTier,
         classGameTier ? getEffectiveOgretmenTier(classGameTier.tier, classGameTier.expiresAt) : null,
     ) === 'free';
-    const successRate = avgCorrectAnswers * 10;
+    const successRate = ortDogruluk ?? 0;
+    const successText = ortDogruluk === null ? '—' : `%${ortDogruluk}`;
+    const { ilerleme, pratik } = ilerlemeBul(scores);
 
-    // Selected game's AI comment for timeline - only if approved
-    const selectedGameAIComment = selectedGameIndex !== null &&
-        scores[selectedGameIndex]?.yapay_zeka_yorumu &&
-        scores[selectedGameIndex]?.onay_durumu === 'onaylandi'
-        ? scores[selectedGameIndex].yapay_zeka_yorumu
-        : latestAIComment;
+    // Seçili oyunun yorumu yoksa başka oyununki gösterilmez.
+    const selectedGameAIComment = gosterilecekYorum(scores, selectedGameIndex);
 
     // Time series data for charts - works with all game types
     const getTimeSeriesData = (field: 'score' | 'time') => {
@@ -582,13 +591,9 @@ export default function VeliDashboard({ childName, childAge, email, subscription
             .map((s, idx) => {
                 // Calculate score from various fields
                 let value = 0;
+                const dogruluk = dogrulukYuzdesi(s);
                 if (field === 'score') {
-                    // Try correct_answers first, then derive from hata_sayisi
-                    if (s.correct_answers !== null && s.correct_answers > 0) {
-                        value = s.correct_answers;
-                    } else if (s.hata_sayisi !== null && s.hata_sayisi !== undefined) {
-                        value = Math.max(0, 10 - s.hata_sayisi); // Assume 10 questions
-                    }
+                    value = dogruluk ?? 0;
                 } else if (field === 'time') {
                     // Response time in seconds
                     if (s.response_time !== null && s.response_time > 0) {
@@ -602,7 +607,7 @@ export default function VeliDashboard({ childName, childAge, email, subscription
                     index: idx,
                     value,
                     date: new Date(s.created_at).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' }),
-                    hasData: value > 0
+                    hasData: field === 'score' ? dogruluk !== null : value > 0
                 };
             })
             .filter(d => d.hasData);
@@ -612,7 +617,7 @@ export default function VeliDashboard({ childName, childAge, email, subscription
     const getBestAchievement = () => {
         if (scores.length === 0) return { title: t('veli.achievement.starterTitle'), emoji: '🚀', description: t('veli.achievement.starterDescription'), celebrate: false };
 
-        if (avgCorrectAnswers >= 9) return { title: t('veli.achievement.championTitle'), emoji: '🏆', description: t('veli.achievement.championDescription'), celebrate: true };
+        if (successRate >= 90) return { title: t('veli.achievement.championTitle'), emoji: '🏆', description: t('veli.achievement.championDescription'), celebrate: true };
         if (avgCognitiveSpeed >= 80) return { title: t('veli.achievement.speedsterTitle'), emoji: '⚡', description: t('veli.achievement.speedsterDescription'), celebrate: true };
         if (successRate >= 80) return { title: t('veli.achievement.starTitle'), emoji: '🌟', description: t('veli.achievement.starDescription'), celebrate: true };
         if (scores.length >= 10) return { title: t('veli.achievement.explorerTitle'), emoji: '🎯', description: t('veli.achievement.explorerDescription'), celebrate: false };
@@ -743,10 +748,10 @@ export default function VeliDashboard({ childName, childAge, email, subscription
             // Stats
             ctx.fillStyle = '#263238';
             ctx.font = 'bold 120px Arial';
-            ctx.fillText(`%${successRate}`, 540, 600);
+            ctx.fillText(successText, 540, 600);
             ctx.font = '28px Arial';
             ctx.fillStyle = '#607D8B';
-            ctx.fillText('Başarı Oranı', 540, 650);
+            ctx.fillText('Doğruluk', 540, 650);
 
             // Games played
             ctx.font = 'bold 48px Arial';
@@ -755,14 +760,6 @@ export default function VeliDashboard({ childName, childAge, email, subscription
             ctx.font = '24px Arial';
             ctx.fillStyle = '#607D8B';
             ctx.fillText('Oyun', 300, 820);
-
-            // Correct answers
-            ctx.font = 'bold 48px Arial';
-            ctx.fillStyle = '#66BB6A';
-            ctx.fillText(`${avgCorrectAnswers}/10`, 780, 780);
-            ctx.font = '24px Arial';
-            ctx.fillStyle = '#607D8B';
-            ctx.fillText('Doğru Cevap', 780, 820);
 
             // Branding - ChildhoodTech Ekibi
             ctx.fillStyle = '#9C27B0';
@@ -996,7 +993,7 @@ export default function VeliDashboard({ childName, childAge, email, subscription
                                 </View>
                                 <View style={styles.heroStatDivider} />
                                 <View style={styles.heroStatItem}>
-                                    <Text style={styles.heroStatValue}>{successRate}%</Text>
+                                    <Text style={styles.heroStatValue}>{successText}</Text>
                                     <Text style={styles.heroStatLabel}>{t('veli.statSuccess')}</Text>
                                 </View>
                             </View>
@@ -1144,7 +1141,7 @@ export default function VeliDashboard({ childName, childAge, email, subscription
                                         { e: '🎮', v: `${weekly.gamesCount}`, l: weekly.hasWeekData ? t('veli.statGames') : t('veli.weeklyStatLastGame'), c: COLORS.primary, d: weekly.trend?.gamesDelta },
                                         { e: '📅', v: `${weekly.activeDays}/7`, l: t('veli.activeDays'), c: COLORS.accent, d: weekly.trend?.activeDaysDelta },
                                         { e: '⏱️', v: `${weekly.totalMinutes}dk`, l: t('veli.duration'), c: COLORS.orange, d: weekly.trend?.minutesDelta },
-                                        { e: '⭐', v: `%${weekly.avgSuccess}`, l: t('veli.statSuccess'), c: COLORS.secondary, d: weekly.trend?.successDelta },
+                                        { e: '⭐', v: weekly.avgSuccess === null ? '—' : `%${weekly.avgSuccess}`, l: t('veli.statSuccess'), c: COLORS.secondary, d: weekly.trend?.successDelta ?? undefined },
                                     ].map((tile, i) => (
                                         <View key={i} style={styles.weeklyStatTile}>
                                             <Text style={{ fontSize: 20 }}>{tile.e}</Text>
@@ -1178,6 +1175,31 @@ export default function VeliDashboard({ childName, childAge, email, subscription
                                         </View>
                                     </View>
                                 )}
+
+                                {/* İlerleme / Birlikte pratik: yalnız yeterli kayıt varsa */}
+                                {flags.canSeeAiAnalysis && ([
+                                    ['ilerleme', ilerleme],
+                                    ['pratik', pratik],
+                                ] as const).map(([tur, bulgu]) => bulgu && (
+                                    <View key={tur} style={{ marginTop: 14 }}>
+                                        <Text style={styles.weeklySubTitle}>{t(`veli.bulgu.${tur}Title`)}</Text>
+                                        <Text style={{ fontSize: 13, color: COLORS.text, lineHeight: 19 }}>
+                                            {t(`veli.bulgu.${tur}Text`, {
+                                                oyun: getGameDisplay(bulgu.oyun).name,
+                                                ilk: bulgu.kayitlar[0].hata_sayisi,
+                                                son: bulgu.kayitlar[bulgu.kayitlar.length - 1].hata_sayisi,
+                                            })}
+                                        </Text>
+                                        <TouchableOpacity onPress={() => setAcikBulgu(acikBulgu === tur ? null : tur)}>
+                                            <Text style={styles.aiExpandText}>{t('veli.bulgu.neyeDayaniyor')}</Text>
+                                        </TouchableOpacity>
+                                        {acikBulgu === tur && bulgu.kayitlar.map((k) => (
+                                            <Text key={k.id} style={{ fontSize: 12, color: COLORS.textLight }}>
+                                                {t('veli.bulgu.kayit', { tarih: new Date(k.created_at).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' }), hata: k.hata_sayisi })}
+                                            </Text>
+                                        ))}
+                                    </View>
+                                ))}
 
                                 {/* Ücretsiz: kilitli premium ipucu */}
                                 {!flags.canSeeAiAnalysis && (
@@ -1238,19 +1260,22 @@ export default function VeliDashboard({ childName, childAge, email, subscription
                                 <MetricCard
                                     emoji="✅"
                                     title={t('veli.correctAnswers')}
-                                    value={`${avgCorrectAnswers}/10`}
+                                    value={successText}
                                     subtitle={t('veli.overallAvg')}
                                     color={COLORS.accent}
                                     delay={100}
                                 />
+                                {recalculatedCognitiveSpeed > 0 && (
                                 <MetricCard
                                     emoji="⚡"
                                     title={t('veli.cognitiveSpeed')}
-                                    value={recalculatedCognitiveSpeed > 0 ? recalculatedCognitiveSpeed : t('veli.analyzing')}
+                                    value={recalculatedCognitiveSpeed}
                                     subtitle={t('veli.points')}
                                     color={COLORS.secondary}
                                     delay={200}
                                 />
+                                )}
+                                {avgResponseTime > 0 && (
                                 <MetricCard
                                     emoji="⏱️"
                                     title={t('veli.reactionTime')}
@@ -1259,6 +1284,7 @@ export default function VeliDashboard({ childName, childAge, email, subscription
                                     color={COLORS.orange}
                                     delay={400}
                                 />
+                                )}
                             </View>
 
                             {/* GAME DISTRIBUTION CHART */}
@@ -1662,17 +1688,6 @@ export default function VeliDashboard({ childName, childAge, email, subscription
                                                     ? t('veli.aiEmptySelected')
                                                     : t('veli.aiEmptyNoneSelected')}
                                             </Text>
-                                            {flags.canSeePastGameAiComment && selectedGameIndex !== null && !scores[selectedGameIndex]?.yapay_zeka_yorumu && (
-                                                <TouchableOpacity
-                                                    style={styles.analyzeButton}
-                                                    onPress={() => {
-                                                        setReportNotice(t('veli.analysisRequestedMessage'));
-                                                    }}
-                                                >
-                                                    <Ionicons name="sparkles" size={16} color="#fff" />
-                                                    <Text style={styles.analyzeButtonText}>{t('veli.analyzeNow')}</Text>
-                                                </TouchableOpacity>
-                                            )}
                                         </View>
                                     )}
                                 </TouchableOpacity>
@@ -1695,8 +1710,8 @@ export default function VeliDashboard({ childName, childAge, email, subscription
                                         const formattedDate = `${date.getDate()}/${date.getMonth() + 1}`;
                                         const info = getGameDisplay(score.oyun_turu);
 
-                                        const scoreEmoji = (score.correct_answers || 0) >= 8 ? '🌟' :
-                                            (score.correct_answers || 0) >= 5 ? '⭐' : '💪';
+                                        const satirDogruluk = dogrulukYuzdesi(score);
+                                        const scoreEmoji = satirDogruluk === null ? '' : satirDogruluk >= 80 ? '🌟' : satirDogruluk >= 50 ? '⭐' : '💪';
                                         return (
                                             <View key={index} style={[styles.historyRow, index % 2 === 0 && styles.historyRowAlt]}>
                                                 <Text
@@ -1708,7 +1723,7 @@ export default function VeliDashboard({ childName, childAge, email, subscription
                                                 </Text>
                                                 <Text style={[styles.historyCell, { flex: 1 }]}>{formattedDate}</Text>
                                                 <Text style={[styles.historyCell, { flex: 1 }]}>
-                                                    {score.correct_answers !== null ? `${score.correct_answers}/10 ${scoreEmoji}` : `${10 - (score.hata_sayisi || 0)}/10`}
+                                                    {satirDogruluk === null ? '—' : `%${satirDogruluk} ${scoreEmoji}`}
                                                 </Text>
                                                 <Text style={[styles.historyCell, { flex: 1 }]}>{score.sure || Math.round((score.response_time || 0) / 1000)}s</Text>
                                             </View>

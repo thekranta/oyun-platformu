@@ -10,6 +10,7 @@
  * kullanıcı "PDF olarak kaydet" ile indirir. Türkçe + emoji kusursuz.
  */
 
+import { ortalamaDogruluk } from '../lib/basari';
 import { getMaarif } from '../constants/maarifMap';
 import { parentView, teacherView } from '../lib/aiAudience';
 import { getGameDisplay, normalizeOyunTuru } from '../lib/gameDisplay';
@@ -22,6 +23,7 @@ export interface WeeklyGameLike {
     oyun_turu: string;
     correct_answers?: number | null;
     hata_sayisi?: number | null;
+    hamle_sayisi?: number | null;
     sure?: number | null;
     response_time?: number | null;
     /** Minik Mueze oturumlarinda dinlenen tablo kimlikleri (virgullu); diger oyunlarda baska anlamda olabilir. */
@@ -40,7 +42,7 @@ export interface WeeklyTopGame {
     name: string;
     emoji: string;
     count: number;
-    success: number;  // 0-100
+    success: number | null;  // doğruluk 0-100; ölçülemeyen oyunda null
 }
 
 export interface WeeklyDimension {
@@ -67,10 +69,10 @@ export interface WeeklyTrend {
     gamesDelta: number;
     activeDaysDelta: number;
     minutesDelta: number;
-    successDelta: number;   // yüzde puan farkı
+    successDelta: number | null;   // yüzde puan farkı
     prevGamesCount: number;
     prevActiveDays: number;
-    prevAvgSuccess: number;
+    prevAvgSuccess: number | null;
 }
 
 export interface WeeklyReportData {
@@ -84,7 +86,7 @@ export interface WeeklyReportData {
     gamesCount: number;
     activeDays: number;
     totalMinutes: number;
-    avgSuccess: number;
+    avgSuccess: number | null;
     /** Önceki 7 günle karşılaştırma; hesaplanamıyorsa null (bkz. WeeklyTrend). */
     trend: WeeklyTrend | null;
     /** Aktif gün sayısı düşükken (≤2/7) gösterilen, suçlayıcı olmayan düzenlilik notu; aksi halde null.
@@ -120,13 +122,6 @@ const DAY_LABELS = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
 
 const clampPct = (n: number): number => Math.max(0, Math.min(100, Math.round(n)));
 
-const successOf = (g: WeeklyGameLike): number => {
-    if (g.correct_answers !== null && g.correct_answers !== undefined) {
-        return clampPct(g.correct_answers * 10);
-    }
-    return clampPct((10 - (g.hata_sayisi || 0)) * 10);
-};
-
 const secondsOf = (g: WeeklyGameLike): number => {
     if (g.sure && g.sure > 0) return g.sure;
     if (g.response_time && g.response_time > 0) return Math.round(g.response_time / 1000);
@@ -148,7 +143,8 @@ const developmentalPeriod = (months: number): string => {
     return 'Okula Hazırlık Dönemi (60–72 ay)';
 };
 
-const highlightFor = (avgSuccess: number, gamesCount: number, activeDays: number) => {
+const highlightFor = (olculen: number | null, gamesCount: number, activeDays: number) => {
+    const avgSuccess = olculen ?? -1;
     if (gamesCount === 0) return { emoji: '🌱', title: 'Yeni Bir Hafta', description: 'Birlikte keşfetmeye hazırız!' };
     if (avgSuccess >= 90) return { emoji: '🏆', title: 'Bilgi Şampiyonu', description: 'Bu hafta neredeyse hatasız bir performans!' };
     if (activeDays >= 5) return { emoji: '🔥', title: 'İstikrar Yıldızı', description: 'Bu hafta düzenli çalışma harika gidiyor!' };
@@ -189,9 +185,7 @@ export function buildWeeklyReport(
     const activeDays = new Set(weekScores.map(s => new Date(s.created_at).toDateString())).size;
     const totalSeconds = source.reduce((a, g) => a + secondsOf(g), 0);
     const totalMinutes = Math.max(0, Math.round(totalSeconds / 60));
-    const avgSuccess = gamesCount > 0
-        ? Math.round(source.reduce((a, g) => a + successOf(g), 0) / gamesCount)
-        : 0;
+    const avgSuccess = ortalamaDogruluk(source);
 
     // Geçen haftayla karşılaştırma. hasWeekData YANLIŞKEN source zaten "bu hafta" değil (son 12
     // oyun yedeği) — o modda "geçen hafta" kıyaslaması anlamsız, farklı iki pencereyi karşılaştırmış
@@ -211,14 +205,12 @@ export function buildWeeklyReport(
         const prevGamesCount = prevWeekScores.length;
         const prevActiveDays = new Set(prevWeekScores.map(s => new Date(s.created_at).toDateString())).size;
         const prevTotalSeconds = prevWeekScores.reduce((a, g) => a + secondsOf(g), 0);
-        const prevAvgSuccess = prevGamesCount > 0
-            ? Math.round(prevWeekScores.reduce((a, g) => a + successOf(g), 0) / prevGamesCount)
-            : 0;
+        const prevAvgSuccess = ortalamaDogruluk(prevWeekScores);
         trend = {
             gamesDelta: gamesCount - prevGamesCount,
             activeDaysDelta: activeDays - prevActiveDays,
             minutesDelta: totalMinutes - Math.max(0, Math.round(prevTotalSeconds / 60)),
-            successDelta: avgSuccess - prevAvgSuccess,
+            successDelta: avgSuccess === null || prevAvgSuccess === null ? null : avgSuccess - prevAvgSuccess,
             prevGamesCount,
             prevActiveDays,
             prevAvgSuccess,
@@ -243,13 +235,13 @@ export function buildWeeklyReport(
         .slice(0, 6);
 
     // En çok oynanan oyunlar
-    const gameMap = new Map<string, { count: number; success: number }>();
+    const gameMap = new Map<string, { count: number; olculen: WeeklyGameLike[] }>();
     source.forEach(g => {
         const key = normalizeOyunTuru(g.oyun_turu);
-        if (!gameMap.has(key)) gameMap.set(key, { count: 0, success: 0 });
+        if (!gameMap.has(key)) gameMap.set(key, { count: 0, olculen: [] });
         const entry = gameMap.get(key)!;
         entry.count += 1;
-        entry.success += successOf(g);
+        entry.olculen.push(g);
     });
     const topGames: WeeklyTopGame[] = Array.from(gameMap.entries())
         .map(([key, v]) => {
@@ -260,7 +252,7 @@ export function buildWeeklyReport(
                 name: display.name,
                 emoji: display.emoji,
                 count: v.count,
-                success: Math.round(v.success / v.count),
+                success: ortalamaDogruluk(v.olculen),
             };
         })
         .sort((a, b) => b.count - a.count)
@@ -278,15 +270,11 @@ export function buildWeeklyReport(
     // ReportEngine: gelişim profili + güçlü yönler + evde aktiviteler
     const pr = ReportEngine.generateParentReport(
         childName,
-        source.map(g => ({ ...g, hata_sayisi: g.hata_sayisi ?? 0, sure: g.sure ?? 0 })),
+        source.map(g => ({ ...g, sure: g.sure ?? 0 })),
     );
     const dimensions: WeeklyDimension[] = pr.radarChartData.map(d => ({ label: d.label, value: d.value }));
     const homeActivities: WeeklyHomeActivity[] = pr.homeActivities;
-    const strengths = pr.strengths.length > 0
-        ? pr.strengths
-        : (dimensions.length > 0
-            ? [`${[...dimensions].sort((a, b) => b.value - a.value)[0].label} alanında güçlü performans gösteriyor!`]
-            : []);
+    const strengths = pr.strengths;
     const encouragingMessage = pr.encouragingMessage;
 
     const rangeLabel = `${weekStart.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' })} – ${now.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' })}`;
@@ -408,7 +396,7 @@ export function buildWeeklyReportHTML(r: WeeklyReportData, premium: boolean = tr
       ${stat(String(r.gamesCount), r.hasWeekData ? 'Oyun' : 'Son Oyun', r.trend ? trendChip(r.trend.gamesDelta) : undefined)}
       ${stat(`${r.activeDays}/7`, 'Aktif Gün', r.trend ? trendChip(r.trend.activeDaysDelta) : undefined)}
       ${stat(String(r.totalMinutes), 'Dakika', r.trend ? trendChip(r.trend.minutesDelta) : undefined)}
-      ${stat(`%${r.avgSuccess}`, 'Başarı', r.trend ? trendChip(r.trend.successDelta, ' p') : undefined)}
+      ${stat(r.avgSuccess === null ? '—' : `%${r.avgSuccess}`, 'Doğruluk', r.trend && r.trend.successDelta !== null ? trendChip(r.trend.successDelta, ' p') : undefined)}
     </div>`;
 
     // ---- Günlük aktivite (her iki kademede) ----
@@ -434,7 +422,7 @@ export function buildWeeklyReportHTML(r: WeeklyReportData, premium: boolean = tr
       </div>`).join('');
 
     const gamesInner = r.topGames.map(g => `
-      <div class="grow"><span class="gem">${g.emoji}</span><div class="gmain"><div class="gname">${esc(g.name)}</div><div class="bar sm"><div class="fill gold" style="width:${g.success}%"></div></div></div><div class="gmeta"><span class="gc">${g.count}×</span><span class="gs">%${g.success}</span></div></div>`).join('');
+      <div class="grow"><span class="gem">${g.emoji}</span><div class="gmain"><div class="gname">${esc(g.name)}</div>${g.success === null ? '' : `<div class="bar sm"><div class="fill gold" style="width:${g.success}%"></div></div>`}</div><div class="gmeta"><span class="gc">${g.count}×</span>${g.success === null ? '' : `<span class="gs">%${g.success}</span>`}</div></div>`).join('');
 
     const strengthsInner = `<div class="strengths">${r.strengths.map(s => `<div class="strength"><span class="tick">✓</span><span>${esc(s)}</span></div>`).join('')}</div>`;
 
@@ -468,7 +456,7 @@ export function buildWeeklyReportHTML(r: WeeklyReportData, premium: boolean = tr
         'En çok oynanan oyunlar ve başarı dağılımı',
         'Güçlü yönler değerlendirmesi',
         'Eve özel etkinlik önerileri',
-        'Uzman değerlendirme notu',
+        'Yapay zekâ gelişim notu',
     ];
     const lockedSection = `
     <section class="sec">
@@ -496,7 +484,7 @@ export function buildWeeklyReportHTML(r: WeeklyReportData, premium: boolean = tr
                 + '<div class="cap" style="margin-top:10px"><b>Evde:</b> ' + esc(r.museum.idea) + '</div>';
             sections += sec('Minik Müze\'de Bu Hafta', museumInner);
         }
-        if (!teacher && r.aiNote) sections += sec('Uzman Değerlendirme Notu', `<div class="ai">${esc(r.aiNote).replace(/\n/g, '<br/>')}</div><div class="cap">Bu değerlendirme yalnızca bu haftaya değil, çocuğunuzun genel oyun geçmişine (son 12 oyun) dayanır — yukarıdaki haftalık istatistiklerden farklı bir zaman aralığını kapsayabilir.</div>`);
+        if (!teacher && r.aiNote) sections += sec('Yapay Zekâ Gelişim Notu', `<div class="ai">${esc(r.aiNote).replace(/\n/g, '<br/>')}</div><div class="cap">Bu değerlendirme yalnızca bu haftaya değil, çocuğunuzun genel oyun geçmişine (son 12 oyun) dayanır — yukarıdaki haftalık istatistiklerden farklı bir zaman aralığını kapsayabilir.</div>`);
     } else {
         sections += lockedSection;
     }

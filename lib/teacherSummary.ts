@@ -1,4 +1,6 @@
 import { getMaarif } from '../constants/maarifMap';
+import { istemOyunBilgisi } from './aiRaporKurallari';
+import { dogrulukYuzdesi } from './basari';
 import { aiBoardNote, ortamField } from './boardSource';
 
 // Öğretmen paneli "Gelişim Özeti": tek bir oyunu değil, öğrencinin SON 12 oyununu birlikte yorumlar
@@ -32,6 +34,16 @@ export function developmentalPeriod(ageMonths: number | null | undefined): strin
     return 'Okula Hazırlık Dönemi (60-72 ay)';
 }
 
+const OZET_BASLIKLARI = ['Genel görünüm', 'Güçlü yönler', 'Desteklenecek alanlar', 'Sınıfta öneriler'];
+
+/** Özet dört başlığı taşımıyor ya da son bölümü boşsa yarım kalmıştır: gösterilmez. */
+export function ozetTam(metin: string | null | undefined): boolean {
+    if (!metin) return false;
+    const yerler = OZET_BASLIKLARI.map((b) => metin.indexOf(b));
+    if (yerler.some((y) => y < 0) || yerler.some((y, i) => i > 0 && y < yerler[i - 1])) return false;
+    return metin.slice(yerler[3] + OZET_BASLIKLARI[3].length).replace(/[:*#\s]/g, '').length >= 20;
+}
+
 /** Oyun türü başına ortalama hata ve Maarif eşleşmesi (istem ve demo özeti için ortak). */
 export function gameStats(games: SummaryGame[]) {
     const map = new Map<string, { name: string; area: string; code: string; count: number; errors: number }>();
@@ -50,22 +62,16 @@ export function gameStats(games: SummaryGame[]) {
 /** Yapay zekâya gidecek istem. Eski→yeni sırayla verilir (trend okunabilsin); Maarif kodları VERİDEN gelir. */
 export function buildTeacherSummaryPrompt(ageMonths: number | null | undefined, newestFirst: SummaryGame[]): string {
     const games = selectSummaryGames(newestFirst).slice().reverse();
-    const data = games.map((g, i) => {
-        const m = getMaarif(g.oyun_turu);
-        return {
-            sira: i + 1,
-            oyun: m.displayName,
-            alan: m.badgeAlan || m.alan,
-            maarif_cikti: m.ek ? 'yok (Maarif programı dışı ek etkinlik; kod belirtme)' : m.cikti,
-            tarih: new Date(g.created_at).toLocaleDateString('tr-TR'),
-            hata_sayisi: g.hata_sayisi,
-            hamle_sayisi: g.hamle_sayisi,
-            sure_saniye: g.sure ?? null,
-            dogru_cevap: g.correct_answers ?? null,
-            ...ortamField(g.kaynak),
-        };
-    });
-    const codes = Array.from(new Set(data.map((d) => d.maarif_cikti).filter(Boolean)));
+    const data = games.map((g, i) => ({
+        sira: i + 1,
+        ...istemOyunBilgisi(g.oyun_turu),
+        tarih: new Date(g.created_at).toLocaleDateString('tr-TR'),
+        dogruluk_yuzdesi: dogrulukYuzdesi(g),
+        hata_sayisi: g.hata_sayisi,
+        hamle_sayisi: g.hamle_sayisi,
+        sure_saniye: g.sure ?? null,
+        ...ortamField(g.kaynak),
+    }));
     const age = ageMonths && ageMonths > 0 ? ageMonths + ' aylık' : 'yaşı bilinmiyor';
 
     return 'Sen bir okul öncesi eğitim uzmanısın ve Türkiye Yüzyılı Maarif Modeli\'ne hakimsin.\n'
@@ -74,7 +80,8 @@ export function buildTeacherSummaryPrompt(ageMonths: number | null | undefined, 
         + 'VERİLER (eskiden yeniye, JSON):\n' + JSON.stringify(data, null, 2) + '\n\n'
         + aiBoardNote(games)
         + 'KURALLAR:\n'
-        + '- Yalnız şu Maarif çıktı kodlarını kullanabilirsin: ' + (codes.length ? codes.join(', ') : '(yok)') + '. Başka kod UYDURMA.\n'
+        + '- Maarif: yalnız verideki "maarif_kodu" ve "ogrenme_ciktisi" değerlerini kullan; değiştirme. "maarif_kodu" olmayan oyun için (Maarif programı dışı ek etkinlik dahil) kod YAZMA. Başka kod UYDURMA, kendi bilginden kazanım ekleme.\n'
+        + '- Kıyas: çocuğu başka çocuklarla, yaş grubuyla, norm ya da ortalamayla KIYASLAMA; yüzdelik dilim verme. Yalnız verideki sayıları kullan; "dogruluk_yuzdesi" boşsa (null) o oyun için başarı yorumu yapma.\n'
         + '- Tek bir oyundan değil, oyunlar arası EĞİLİMDEN söz et (ilk oyunlardan son oyunlara değişim). Veri azsa bunu açıkça belirt.\n'
         + '- Tanı koyma; gözlem ve öneri dili kullan ("görülüyor", "desteklenebilir").\n'
         + '- Veli bölümü, "Değerli Velimiz" hitabı ya da imza YAZMA; yalnız öğretmene yaz.\n'

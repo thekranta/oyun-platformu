@@ -46,6 +46,18 @@ describe('api/openai-analyze (Claude)', () => {
         expect(sent.temperature).toBeUndefined();
     });
 
+    it('yarım kalan yanıtı reddeder ve rapor için alt sınır uygular', async () => {
+        process.env.ANTHROPIC_API_KEY = 'sk-ant-test';
+        const fetchMock = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ stop_reason: 'max_tokens', content: [{ type: 'text', text: 'Yarım' }] }) }));
+        global.fetch = fetchMock as any;
+        const handler = require('./openai-analyze').default;
+        const res = makeRes();
+        await handler(req({ prompt: 'x', feature: 'veli_kumulatif_rapor', generationConfig: { maxOutputTokens: 2048 } }), res);
+        expect(res.statusCode).toBe(502);
+        expect(res.body).toEqual({ error: 'ai_incomplete' });
+        expect(JSON.parse((fetchMock.mock.calls[0] as any[])[1].body).max_tokens).toBe(8192);
+    });
+
     it('sağlayıcı hata ayrıntısını istemciye sızdırmaz', async () => {
         process.env.ANTHROPIC_API_KEY = 'sk-ant-test';
         global.fetch = jest.fn(async () => ({ ok: false, status: 401, json: async () => ({ error: { type: 'authentication_error', message: 'invalid x-api-key sk-ant-test' } }) })) as any;

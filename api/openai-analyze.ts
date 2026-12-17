@@ -17,7 +17,9 @@ const ANTHROPIC_API_KEY = (process.env.ANTHROPIC_API_KEY || '').trim();
 const MODEL = (process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5').trim();
 /** En uzun istem (veli raporu: 12 oyunluk JSON + yonerge) ~6 KB; pay birakilir. */
 export const MAX_PROMPT_CHARS = 24000;
-export const MAX_OUTPUT_TOKENS = 2048;
+export const MAX_OUTPUT_TOKENS = 8192;
+// Modelin düşünme payı da bu sınırdan düşer; uzun metinlerde eski istemcilerin küçük sınırı yanıtı yarıda keser.
+const MIN_OUTPUT_BY_FEATURE: Record<string, number> = { veli_kumulatif_rapor: 8192, ogretmen_gelisim_ozeti: 4096 };
 const UPSTREAM_TIMEOUT_MS = 45000;
 
 export function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
@@ -50,7 +52,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   const config = generationConfig && typeof generationConfig === 'object' ? (generationConfig as Record<string, unknown>) : {};
-  const maxTokens = Math.round(clampNumber(config.maxOutputTokens, 64, MAX_OUTPUT_TOKENS, MAX_OUTPUT_TOKENS));
+  const floor = (typeof feature === 'string' && MIN_OUTPUT_BY_FEATURE[feature]) || 64;
+  const maxTokens = Math.max(floor, Math.round(clampNumber(config.maxOutputTokens, 64, MAX_OUTPUT_TOKENS, MAX_OUTPUT_TOKENS)));
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
@@ -76,7 +79,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (response.ok) {
       const blocks: Array<{ type?: string; text?: string }> = Array.isArray(data?.content) ? data.content : [];
       const text = blocks.filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('').trim();
-      if (text) {
+      // Yarım kalan ya da reddedilen yanıt başarı sayılmaz: istemci kaydetmez.
+      const tamamlandi = !data?.stop_reason || data.stop_reason === 'end_turn' || data.stop_reason === 'stop_sequence';
+      if (text && tamamlandi) {
         const promptTokens = data?.usage?.input_tokens || 0;
         const completionTokens = data?.usage?.output_tokens || 0;
         await logAiUsage(authed.supabase, {
@@ -91,7 +96,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         });
         return res.status(200).json({ text, model: MODEL });
       }
-      return res.status(502).json({ error: 'Yanitta metin bulunamadi' });
+      console.error('Claude yaniti kullanilamadi: stop_reason', data?.stop_reason || 'yok');
+      return res.status(502).json({ error: tamamlandi ? 'Yanitta metin bulunamadi' : 'ai_incomplete' });
     }
 
     // Saglayici hata metni istemciye aktarilmaz (anahtar/kota ayrintisi sizdirmasin); sunucu gunlugune yazilir.
