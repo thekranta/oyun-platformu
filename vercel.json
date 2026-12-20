@@ -39,5 +39,10 @@
             "source": "/((?!api).*)",
             "destination": "/index.html"
         }
-    ]
+    ],
+    "functions": {
+        "api/openai-analyze.ts": {
+            "maxDuration": 60
+        }
+    }
 }

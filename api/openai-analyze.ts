@@ -20,7 +20,8 @@ export const MAX_PROMPT_CHARS = 24000;
 export const MAX_OUTPUT_TOKENS = 8192;
 // Modelin düşünme payı da bu sınırdan düşer; uzun metinlerde eski istemcilerin küçük sınırı yanıtı yarıda keser.
 const MIN_OUTPUT_BY_FEATURE: Record<string, number> = { veli_kumulatif_rapor: 8192, ogretmen_gelisim_ozeti: 4096 };
-const UPSTREAM_TIMEOUT_MS = 45000;
+// Vercel işlevi vercel.json'da 60 sn ile sınırlı; sağlayıcı beklemesi bunun altında kalmalı.
+const UPSTREAM_TIMEOUT_MS = 55000;
 
 export function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
   const n = typeof value === 'number' ? value : typeof value === 'string' && value.trim() !== '' ? Number(value) : NaN;
@@ -69,6 +70,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       body: JSON.stringify({
         model: MODEL,
         max_tokens: maxTokens,
+        // Düşünme kapalı: rapor/özet şablonlu metin; düşünme payı süreyi uzatıp 45 sn sınırını aşıyordu.
+        thinking: { type: 'disabled' },
         messages: [{ role: 'user', content: prompt }],
       }),
       signal: controller.signal,
