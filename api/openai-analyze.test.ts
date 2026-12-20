@@ -56,8 +56,56 @@ describe('api/openai-analyze (Claude)', () => {
         const res = makeRes();
         await handler(req({ prompt: 'x', feature: 'veli_kumulatif_rapor', generationConfig: { maxOutputTokens: 2048 } }), res);
         expect(res.statusCode).toBe(502);
-        expect(res.body).toEqual({ error: 'ai_incomplete' });
+        expect(res.body).toEqual({ error: 'ai_incomplete', stop: 'max_tokens' });
+        // Çıktı sınırına çarpan yanıt tekrarda da çarpar: yeniden denenmez.
+        expect((fetchMock.mock.calls as any[]).length).toBe(1);
         expect(JSON.parse((fetchMock.mock.calls[0] as any[])[1].body).max_tokens).toBe(8192);
+    });
+
+    it('reddedilen/yarım gelen yanıtı bir kez yeniden dener ve ikincisi tamamsa başarılı döner', async () => {
+        process.env.ANTHROPIC_API_KEY = 'sk-ant-test';
+        const fetchMock = jest.fn()
+            .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ stop_reason: 'refusal', content: [] }) })
+            .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'Tam rapor' }], usage: { input_tokens: 10, output_tokens: 20 } }) });
+        global.fetch = fetchMock as any;
+        const handler = require('./openai-analyze').default;
+        const res = makeRes();
+        await handler(req({ prompt: 'x', feature: 'veli_kumulatif_rapor' }), res);
+        expect(res.statusCode).toBe(200);
+        expect(res.body.text).toBe('Tam rapor');
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('iki denemede de yarım gelirse en çok iki çağrı yapar ve nedeni (stop) bildirir', async () => {
+        process.env.ANTHROPIC_API_KEY = 'sk-ant-test';
+        const fetchMock = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ stop_reason: 'refusal', content: [] }) }));
+        global.fetch = fetchMock as any;
+        const handler = require('./openai-analyze').default;
+        const res = makeRes();
+        await handler(req({ prompt: 'x' }), res);
+        expect(res.statusCode).toBe(502);
+        expect(res.body).toEqual({ error: 'ai_incomplete', stop: 'refusal' });
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('geçici sağlayıcı hatasında (529) yeniden dener, kalıcı hatada (401) denemez', async () => {
+        process.env.ANTHROPIC_API_KEY = 'sk-ant-test';
+        const gecici = jest.fn()
+            .mockResolvedValueOnce({ ok: false, status: 529, json: async () => ({ error: { type: 'overloaded_error' } }) })
+            .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'Tamam' }] }) });
+        global.fetch = gecici as any;
+        let handler = require('./openai-analyze').default;
+        let res = makeRes();
+        await handler(req({ prompt: 'x' }), res);
+        expect(res.statusCode).toBe(200);
+        expect(gecici).toHaveBeenCalledTimes(2);
+
+        const kalici = jest.fn(async () => ({ ok: false, status: 401, json: async () => ({ error: { type: 'authentication_error' } }) }));
+        global.fetch = kalici as any;
+        res = makeRes();
+        await handler(req({ prompt: 'x' }), res);
+        expect(res.statusCode).toBe(502);
+        expect(kalici).toHaveBeenCalledTimes(1);
     });
 
     it('sağlayıcı hata ayrıntısını istemciye sızdırmaz', async () => {
