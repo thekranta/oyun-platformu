@@ -1,4 +1,5 @@
 import { getMaarif } from '../constants/maarifMap';
+import { GOZLEM_KURALI } from './aiRaporKurallari';
 import { istemOyunBilgisi } from './aiRaporKurallari';
 import { dogrulukYuzdesi } from './basari';
 import { aiBoardNote, ortamField } from './boardSource';
@@ -82,6 +83,7 @@ export function buildTeacherSummaryPrompt(ageMonths: number | null | undefined, 
         + 'KURALLAR:\n'
         + '- Maarif: yalnız verideki "maarif_kodu" ve "ogrenme_ciktisi" değerlerini kullan; değiştirme. "maarif_kodu" olmayan oyun için (Maarif programı dışı ek etkinlik dahil) kod YAZMA. Başka kod UYDURMA, kendi bilginden kazanım ekleme.\n'
         + '- Kıyas: çocuğu başka çocuklarla, yaş grubuyla, norm ya da ortalamayla KIYASLAMA; yüzdelik dilim verme. Yalnız verideki sayıları kullan; "dogruluk_yuzdesi" boşsa (null) o oyun için başarı yorumu yapma.\n'
+        + '- ' + GOZLEM_KURALI + '\n'
         + '- Tek bir oyundan değil, oyunlar arası EĞİLİMDEN söz et (ilk oyunlardan son oyunlara değişim). Veri azsa bunu açıkça belirt.\n'
         + '- Tanı koyma; gözlem ve öneri dili kullan ("görülüyor", "desteklenebilir").\n'
         + '- Veli bölümü, "Değerli Velimiz" hitabı ya da imza YAZMA; yalnız öğretmene yaz.\n'

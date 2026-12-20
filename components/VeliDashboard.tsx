@@ -17,7 +17,7 @@ import {
 } from 'react-native';
 import Svg, { Circle, Line, Polyline } from 'react-native-svg';
 import { dogrulukYuzdesi, ortalamaDogruluk } from '../lib/basari';
-import { epostaYedegiGuvenli, gosterilecekYorum, istemOyunBilgisi, raporTam } from '../lib/aiRaporKurallari';
+import { epostaYedegiGuvenli, GOZLEM_KURALI, gosterilecekYorum, istemOyunBilgisi, raporTam } from '../lib/aiRaporKurallari';
 import { ilerlemeBul } from '../lib/ilerleme';
 import DevelopmentRadar from './DevelopmentRadar';
 import * as Print from 'expo-print';
@@ -28,6 +28,7 @@ import { ReportEngine } from '../services/ReportEngine';
 import { buildWeeklyReport, buildWeeklyReportHTML, ReportAudience } from '../services/weeklyReport';
 import { parentView } from '../lib/aiAudience';
 import AiMetin from './AiMetin';
+import AiBekleme from './AiBekleme';
 import { aiBoardNote, isBoardSource, ortamField } from '../lib/boardSource';
 import { getGameDisplay } from '../lib/gameDisplay';
 import { supabase } from '../lib/supabase';
@@ -101,7 +102,9 @@ Bu bölümde şunları yap:
 3. Gelişim alanlarını akademik terminolojiyle değerlendir
 4. KARŞILAŞTIRMA KURALI: Çocuğu başka çocuklarla, yaş grubuyla, norm ya da ortalamayla KIYASLAMA; yüzdelik dilim ("ilk %20" gibi) verme. Elinde böyle bir veri yok. Yalnız verideki sayıları kullan; "dogruluk_yuzdesi" boşsa (null) o oyun için başarı yorumu yapma.
 
-Bu iki kural (Maarif ve karşılaştırma) veli bölümü dahil raporun tamamı için geçerlidir.
+5. ${GOZLEM_KURALI}
+
+Bu üç kural (Maarif, karşılaştırma ve gözlem) veli bölümü dahil raporun tamamı için geçerlidir.
 
 ---
 
@@ -1517,6 +1520,7 @@ export default function VeliDashboard({ childName, childAge, email, subscription
                                                 )}
                                             </TouchableOpacity>
                                         )}
+                                        {isAnalyzing && !cumulativeReport && <AiBekleme />}
                                         <Text style={{ color: '#888', fontSize: 11, marginTop: 8, textAlign: 'center' }}>
                                             Claude (Anthropic)
                                         </Text>

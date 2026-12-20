@@ -50,3 +50,12 @@ export function raporTam(metin: string | null | undefined): boolean {
     const p = splitAnalysis(metin);
     return p.marked && !!p.academic && !!p.parent && /ChildhoodTech Ekibi/i.test(p.parent);
 }
+
+
+/**
+ * Elimizde yalnız oyun adı, doğruluk, hata ve süre var; çocuğun duygusu/isteği/tercihi ölçülmüyor.
+ * Hem veli raporu hem öğretmen özeti isteminde bulunur (testle korunur).
+ */
+export const GOZLEM_KURALI =
+    'GÖZLEM KURALI: Çocuğun duygusunu, isteğini, keyfini ya da tercihini veriden ÇIKARMA ("keyif aldı", "sevdi", "hoşlanıyor", "ilgisi var", "isteksiz", "sıkıldı" gibi ifadeler YASAK). ' +
+    'Elinde yalnız oyun adı, doğruluk, hata ve süre var; yalnız ne oynadığını ve sonucunu anlat ("... oyununu hatasız tamamladı", "... oyununda 3 hata yaptı").';
