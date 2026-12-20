@@ -70,8 +70,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       body: JSON.stringify({
         model: MODEL,
         max_tokens: maxTokens,
-        // Düşünme kapalı: rapor/özet şablonlu metin; düşünme payı süreyi uzatıp 45 sn sınırını aşıyordu.
-        thinking: { type: 'disabled' },
+        // Not: thinking:{type:'disabled'} bu modelde 400 verdi (2026-12-20); gönderme.
         messages: [{ role: 'user', content: prompt }],
       }),
       signal: controller.signal,

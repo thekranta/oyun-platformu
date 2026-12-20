@@ -44,8 +44,8 @@ describe('api/openai-analyze (Claude)', () => {
         expect(sent.max_tokens).toBe(500);
         expect(sent.messages).toEqual([{ role: 'user', content: 'analiz et' }]);
         expect(sent.temperature).toBeUndefined();
-        // Düşünme kapalı: yoksa uzun rapor 45 sn sınırını aşıp 504 veriyordu.
-        expect(sent.thinking).toEqual({ type: 'disabled' });
+        // thinking alanı gönderilmez: 'disabled' bu modelde 400 verdi.
+        expect(sent.thinking).toBeUndefined();
     });
 
     it('yarım kalan yanıtı reddeder ve rapor için alt sınır uygular', async () => {
